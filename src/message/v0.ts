@@ -14,6 +14,7 @@ import {
   getU8Encoder,
 } from '@solana/codecs-numbers';
 import {getBase58Decoder, getBase58Encoder} from '@solana/codecs-strings';
+import type {Instruction as KitInstruction} from '@solana/instructions';
 
 import {Blockhash} from '../blockhash';
 import {
@@ -26,6 +27,7 @@ import assert from '../utils/assert';
 import {toUint8ArrayView} from '../utils/typed-array';
 import {PACKET_DATA_SIZE, VERSION_PREFIX_MASK} from '../transaction/constants';
 import {TransactionInstruction} from '../transaction';
+import {normalizeInstruction} from '../kit-adapters/instruction-guard';
 import {AddressLookupTableAccount} from '../programs';
 import {CompiledKeys} from './compiled-keys';
 import {AccountKeysFromLookups, MessageAccountKeys} from './account-keys';
@@ -91,7 +93,7 @@ export type MessageV0Args = {
 
 export type CompileV0Args = {
   payerKey: Address;
-  instructions: Array<TransactionInstruction>;
+  instructions: Array<TransactionInstruction | KitInstruction>;
   recentBlockhash: Blockhash;
   addressLookupTableAccounts?: Array<AddressLookupTableAccount>;
 };
@@ -241,7 +243,11 @@ export class MessageV0 {
   }
 
   static compile(args: CompileV0Args): MessageV0 {
-    const compiledKeys = CompiledKeys.compile(args.instructions, args.payerKey);
+    const normalizedInstructions = args.instructions.map(normalizeInstruction);
+    const compiledKeys = CompiledKeys.compile(
+      normalizedInstructions,
+      args.payerKey,
+    );
 
     const addressTableLookups = new Array<MessageAddressTableLookup>();
     const accountKeysFromLookups: AccountKeysFromLookups = {
@@ -265,7 +271,7 @@ export class MessageV0 {
       accountKeysFromLookups,
     );
     const compiledInstructions = accountKeys.compileInstructions(
-      args.instructions,
+      normalizedInstructions,
     );
     return new MessageV0({
       header,

@@ -11,7 +11,13 @@ import {
   toKitInstruction,
 } from '../../src/kit-adapters/instruction';
 import {isKitInstruction} from '../../src/kit-adapters/instruction-guard';
-import {Transaction, TransactionInstruction} from '../../src/transaction';
+import {Message, MessageV0} from '../../src/message';
+import {
+  Transaction,
+  TransactionInstruction,
+  TransactionMessage,
+} from '../../src/transaction';
+import {getUniqueAddress} from '../utils/address';
 
 function toWeb3JsByteArrayAppropriateForPlatform(data: Uint8Array) {
   return typeof Buffer !== 'undefined'
@@ -409,5 +415,146 @@ describe('Transaction.add() with Kit instructions', () => {
     expect(transaction.instructions[1].data).to.deep.equal(
       new Uint8Array([20]),
     );
+  });
+});
+
+// Base58-encoded SHA-256 digest of "test".
+const TEST_RECENT_BLOCKHASH = 'Bjj4AWTNrjQVHqgWbP2XaxXz4DYH1WZMyERHxsad7b2w';
+
+/**
+ * Build a (KitInstruction, equivalent TransactionInstruction) pair referencing
+ * the same on-chain accounts, so compile output should be byte-identical.
+ */
+function buildEquivalentInstructionPair() {
+  const programId = getUniqueAddress();
+  const writableSigner = getUniqueAddress();
+  const readonly = getUniqueAddress();
+  const data = new Uint8Array([1, 2, 3, 4]);
+
+  const kitInstruction = {
+    programAddress: toKitAddress(programId),
+    accounts: [
+      {
+        address: toKitAddress(writableSigner),
+        role: AccountRole.WRITABLE_SIGNER,
+      },
+      {address: toKitAddress(readonly), role: AccountRole.READONLY},
+    ],
+    data,
+  };
+
+  const web3JsInstruction = new TransactionInstruction({
+    programId,
+    keys: [
+      {pubkey: writableSigner, isSigner: true, isWritable: true},
+      {pubkey: readonly, isSigner: false, isWritable: false},
+    ],
+    data,
+  });
+
+  return {kitInstruction, web3JsInstruction};
+}
+
+describe('TransactionMessage with Kit instructions', () => {
+  it('accepts a raw Kit instruction in the constructor and normalizes it', () => {
+    const {kitInstruction} = buildEquivalentInstructionPair();
+    const payerKey = getUniqueAddress();
+
+    const transactionMessage = new TransactionMessage({
+      payerKey,
+      instructions: [kitInstruction],
+      recentBlockhash: TEST_RECENT_BLOCKHASH,
+    });
+
+    expect(transactionMessage.instructions).to.have.length(1);
+    expect(transactionMessage.instructions[0]).to.be.instanceOf(
+      TransactionInstruction,
+    );
+    expect(transactionMessage.instructions[0].programId.toBase58()).to.eq(
+      kitInstruction.programAddress,
+    );
+  });
+
+  it('accepts a mixed array of Kit and Web3.js instructions', () => {
+    const {kitInstruction, web3JsInstruction} =
+      buildEquivalentInstructionPair();
+    const payerKey = getUniqueAddress();
+
+    const transactionMessage = new TransactionMessage({
+      payerKey,
+      instructions: [kitInstruction, web3JsInstruction],
+      recentBlockhash: TEST_RECENT_BLOCKHASH,
+    });
+
+    expect(transactionMessage.instructions).to.have.length(2);
+    transactionMessage.instructions.forEach(ix =>
+      expect(ix).to.be.instanceOf(TransactionInstruction),
+    );
+  });
+
+  it('compileToLegacyMessage / compileToV0Message produce bytes identical to the all-Web3.js path', () => {
+    const {kitInstruction, web3JsInstruction} =
+      buildEquivalentInstructionPair();
+    const payerKey = getUniqueAddress();
+
+    const fromKit = new TransactionMessage({
+      payerKey,
+      instructions: [kitInstruction],
+      recentBlockhash: TEST_RECENT_BLOCKHASH,
+    });
+    const fromWeb3 = new TransactionMessage({
+      payerKey,
+      instructions: [web3JsInstruction],
+      recentBlockhash: TEST_RECENT_BLOCKHASH,
+    });
+
+    expect(fromKit.compileToLegacyMessage().serialize()).to.deep.equal(
+      fromWeb3.compileToLegacyMessage().serialize(),
+    );
+    expect(fromKit.compileToV0Message().serialize()).to.deep.equal(
+      fromWeb3.compileToV0Message().serialize(),
+    );
+  });
+});
+
+describe('Message.compile with Kit instructions', () => {
+  it('produces bytes identical to the all-Web3.js equivalent', () => {
+    const {kitInstruction, web3JsInstruction} =
+      buildEquivalentInstructionPair();
+    const payerKey = getUniqueAddress();
+
+    const fromKit = Message.compile({
+      payerKey,
+      recentBlockhash: TEST_RECENT_BLOCKHASH,
+      instructions: [kitInstruction],
+    });
+    const fromWeb3 = Message.compile({
+      payerKey,
+      recentBlockhash: TEST_RECENT_BLOCKHASH,
+      instructions: [web3JsInstruction],
+    });
+
+    expect(fromKit.serialize()).to.deep.equal(fromWeb3.serialize());
+  });
+});
+
+describe('MessageV0.compile with Kit instructions', () => {
+  it('produces bytes identical to the all-Web3.js equivalent', () => {
+    const {kitInstruction, web3JsInstruction} =
+      buildEquivalentInstructionPair();
+    const payerKey = getUniqueAddress();
+
+    const fromKit = MessageV0.compile({
+      payerKey,
+      recentBlockhash: TEST_RECENT_BLOCKHASH,
+      instructions: [kitInstruction],
+    });
+    const fromWeb3 = MessageV0.compile({
+      payerKey,
+      recentBlockhash: TEST_RECENT_BLOCKHASH,
+      instructions: [web3JsInstruction],
+    });
+
+    expect(fromKit.serialize()).to.deep.equal(fromWeb3.serialize());
   });
 });

@@ -1,14 +1,17 @@
+import type {Instruction as KitInstruction} from '@solana/instructions';
+
 import {AccountKeysFromLookups} from '../message/account-keys';
 import assert from '../utils/assert';
 import {Blockhash} from '../blockhash';
 import {Message, MessageV0, VersionedMessage} from '../message';
 import {Address} from '../address';
 import {AddressLookupTableAccount} from '../programs';
+import {normalizeInstruction} from '../kit-adapters/instruction-guard';
 import {AccountMeta, TransactionInstruction} from './legacy';
 
 export type TransactionMessageArgs = {
   payerKey: Address;
-  instructions: Array<TransactionInstruction>;
+  instructions: Array<TransactionInstruction | KitInstruction>;
   recentBlockhash: Blockhash;
 };
 
@@ -27,7 +30,7 @@ export class TransactionMessage {
 
   constructor(args: TransactionMessageArgs) {
     this.payerKey = args.payerKey;
-    this.instructions = args.instructions;
+    this.instructions = args.instructions.map(normalizeInstruction);
     this.recentBlockhash = args.recentBlockhash;
   }
 

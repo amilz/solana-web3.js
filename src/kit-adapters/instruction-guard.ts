@@ -6,7 +6,10 @@ import {
   type Instruction as KitInstruction,
 } from '@solana/instructions';
 
-import type {TransactionInstructionCtorFields} from '../transaction/legacy';
+import {
+  TransactionInstruction,
+  type TransactionInstructionCtorFields,
+} from '../transaction/legacy';
 import {fromKitAddress} from './address';
 
 export function toLegacyInstructionFields(
@@ -21,6 +24,14 @@ export function toLegacyInstructionFields(
     programId: fromKitAddress(instruction.programAddress),
     data: Uint8Array.from(instruction.data ?? []),
   };
+}
+
+export function normalizeInstruction(
+  instruction: TransactionInstruction | KitInstruction,
+): TransactionInstruction {
+  return isKitInstruction(instruction)
+    ? new TransactionInstruction(toLegacyInstructionFields(instruction))
+    : instruction;
 }
 
 export function isKitInstruction(value: unknown): value is KitInstruction {

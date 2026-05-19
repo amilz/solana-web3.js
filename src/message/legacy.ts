@@ -14,6 +14,7 @@ import {
   getU8Encoder,
 } from '@solana/codecs-numbers';
 import {getBase58Decoder, getBase58Encoder} from '@solana/codecs-strings';
+import type {Instruction as KitInstruction} from '@solana/instructions';
 
 import {Address, PUBLIC_KEY_LENGTH} from '../address';
 import type {Blockhash} from '../blockhash';
@@ -24,6 +25,7 @@ import {
   MessageCompiledInstruction,
 } from './index';
 import {TransactionInstruction} from '../transaction';
+import {normalizeInstruction} from '../kit-adapters/instruction-guard';
 import {CompiledKeys} from './compiled-keys';
 import {MessageAccountKeys} from './account-keys';
 import {toPackedUint8Array, toUint8ArrayView} from '../utils/typed-array';
@@ -87,7 +89,7 @@ export type MessageArgs = {
 
 export type CompileLegacyArgs = {
   payerKey: Address;
-  instructions: Array<TransactionInstruction>;
+  instructions: Array<TransactionInstruction | KitInstruction>;
   recentBlockhash: Blockhash;
 };
 
@@ -142,16 +144,22 @@ export class Message {
   }
 
   static compile(args: CompileLegacyArgs): Message {
-    const compiledKeys = CompiledKeys.compile(args.instructions, args.payerKey);
+    const normalizedInstructions = args.instructions.map(normalizeInstruction);
+    const compiledKeys = CompiledKeys.compile(
+      normalizedInstructions,
+      args.payerKey,
+    );
     const [header, staticAccountKeys] = compiledKeys.getMessageComponents();
     const accountKeys = new MessageAccountKeys(staticAccountKeys);
-    const instructions = accountKeys.compileInstructions(args.instructions).map(
-      (ix: MessageCompiledInstruction): CompiledInstruction => ({
-        programIdIndex: ix.programIdIndex,
-        accounts: ix.accountKeyIndexes,
-        data: BASE58_DECODER.decode(ix.data),
-      }),
-    );
+    const instructions = accountKeys
+      .compileInstructions(normalizedInstructions)
+      .map(
+        (ix: MessageCompiledInstruction): CompiledInstruction => ({
+          programIdIndex: ix.programIdIndex,
+          accounts: ix.accountKeyIndexes,
+          data: BASE58_DECODER.decode(ix.data),
+        }),
+      );
     return new Message({
       header,
       accountKeys: staticAccountKeys,
